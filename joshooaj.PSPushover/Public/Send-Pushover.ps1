@@ -85,10 +85,18 @@ function Send-Pushover {
         [Parameter()]
         [ValidateNotNullOrEmpty()]
         [string[]]
-        $Device
+        $Device,
+
+        [Parameter()]
+        [ValidateNotNullOrEmpty()]
+        [securestring]
+        $EncryptionKey
     )
 
     begin {
+        if ($PSBoundParameters.ContainsKey('EncryptionKey') -and $Attachment.Length -gt 0) {
+            throw 'Attachments cannot be end-to-end encrypted. Omit Attachment when using EncryptionKey.'
+        }
         $config = Get-PushoverConfig
         $uri = $config.ApiUri + '/messages.json'
     }
@@ -129,6 +137,10 @@ function Send-Pushover {
             timestamp = [int]([datetimeoffset]::new($Timestamp).ToUnixTimeMilliseconds() / 1000)
             tags      = $tagList
             sound     = $Sound
+        }
+
+        if ($PSBoundParameters.ContainsKey('EncryptionKey')) {
+            Protect-PushoverBody -Body $body -EncryptionKey $EncryptionKey -ErrorAction Stop
         }
 
         try {

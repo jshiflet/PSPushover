@@ -17,7 +17,7 @@ Sends a message to one or more users using the Pushover API.
 Send-Pushover [-Message] <String> [-Title <String>] [-Attachment <Byte[]>] [-FileName <String>] [-Url <Uri>]
  [-UrlTitle <String>] [-MessagePriority <MessagePriority>] [-RetryInterval <TimeSpan>]
  [-ExpireAfter <TimeSpan>] [-Timestamp <DateTime>] [-Sound <String>] [-Tags <String[]>] [-Token <SecureString>]
- [-User <SecureString>] [-Device <String[]>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+ [-User <SecureString>] [-Device <String[]>] [-EncryptionKey <SecureString>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -35,7 +35,7 @@ acknowledged them.
 ### EXAMPLE 1
 
 ```powershell
-Send-PushoverMessage -Token $token -User $user -Title 'What time is it?' -Message 'It''s time for lunch'
+Send-Pushover -Token $token -User $user -Title 'What time is it?' -Message 'It''s time for lunch'
 ```
 
 Sends a notification to the user or group specified in the $user string variable, from the application designed by the application API token value in $token
@@ -43,10 +43,23 @@ Sends a notification to the user or group specified in the $user string variable
 ### EXAMPLE 2
 
 ```powershell
-Send-PushoverMessage -Token $token -User $user -Title 'What time is it?' -Message 'It''s time for lunch' -MessagePriority Emergency -RetryInterval (New-TimeSpan -Seconds 60) -ExpireAfter (New-TimeSpan -Hours 1)
+Send-Pushover -Token $token -User $user -Title 'What time is it?' -Message 'It''s time for lunch' -MessagePriority Emergency -RetryInterval (New-TimeSpan -Seconds 60) -ExpireAfter (New-TimeSpan -Hours 1)
 ```
 
 Sends the same notification as Example 1, except with emergency priority which results in the notification being repeated every 60 seconds, until an hour has passed or the message has been acknowledged.
+
+### EXAMPLE 3
+
+```powershell
+$key = Read-Host 'Pushover encryption key (64 hex characters)' -AsSecureString
+Send-Pushover -Title 'Encrypted test' -Message 'Can you read this?' -EncryptionKey $key
+```
+
+This example uses the default application and user tokens from Set-PushoverConfig.
+You can also supply -Token and -User directly. Configure the same random 256-bit key
+in the Pushover app on each receiving iOS or Android device before sending.
+Verify that the title and message are readable on each device before relying on
+encrypted alerts. API acceptance alone cannot confirm decryption.
 
 ## PARAMETERS
 
@@ -73,6 +86,30 @@ Useful for sending notifications to a targetted device instead of all of the use
 
 ```yaml
 Type: String[]
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -EncryptionKey
+
+Enables [Pushover end-to-end encryption](https://pushover.net/api) for this invocation,
+including all messages received through the pipeline. Supply exactly 64 hexadecimal
+characters as a SecureString. The module does not save the key or send it to Pushover.
+Omit this parameter to send a standard notification.
+
+The module encrypts the message, title, URL and URL title independently. Other fields,
+including device names and tags, remain visible to Pushover. Keep sensitive data out of
+these fields. Combining -EncryptionKey with an image attachment raises an error before
+sending because the encryption scheme does not protect attachments.
+
+```yaml
+Type: SecureString
 Parameter Sets: (All)
 Aliases:
 
