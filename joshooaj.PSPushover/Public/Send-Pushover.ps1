@@ -94,7 +94,8 @@ function Send-Pushover {
     )
 
     begin {
-        if ($PSBoundParameters.ContainsKey('EncryptionKey') -and $Attachment.Length -gt 0) {
+        $encrypt = $PSBoundParameters.ContainsKey('EncryptionKey')
+        if ($encrypt -and $null -ne $Attachment -and $Attachment.Length -gt 0) {
             throw 'Attachments cannot be end-to-end encrypted. Omit Attachment when using EncryptionKey.'
         }
         $config = Get-PushoverConfig
@@ -139,37 +140,61 @@ function Send-Pushover {
             sound     = $Sound
         }
 
-        if ($PSBoundParameters.ContainsKey('EncryptionKey')) {
+        if ($encrypt) {
             Protect-PushoverBody -Body $body -EncryptionKey $EncryptionKey -ErrorAction Stop
         }
 
         try {
-            if ($Attachment.Length -eq 0) {
+            if ($null -eq $Attachment -or $Attachment.Length -eq 0) {
                 $bodyJson = $body | ConvertTo-Json
-                Write-Verbose "Message body:`r`n$($bodyJson.Replace($Body.token, "********").Replace($Body.user, "********"))"
+                Write-Verbose "Sending Pushover notification (end-to-end encryption: $encrypt)"
                 $response = Invoke-RestMethod -Method Post -Uri $uri -Body $bodyJson -ContentType application/json -UseBasicParsing
             } else {
                 $response = Send-MessageWithAttachment -Body $body -Attachment $Attachment -FileName $FileName
             }
         } catch {
-            Write-Verbose 'Handling HTTP error in Invoke-RestMethod response'
-            $statusCode = $_.Exception.Response.StatusCode.value__
-            Write-Verbose "HTTP status code $statusCode"
+            $httpError = $_
+            if (-not $_.Exception.PSObject.Properties['Response']) {
+                throw
+            }
+            $httpResponse = $_.Exception.Response
+            if ($null -eq $httpResponse) {
+                throw
+            }
+            $statusCode = [int]$httpResponse.StatusCode
             if ($statusCode -lt 400 -or $statusCode -gt 499) {
                 throw
             }
 
-            try {
-                Write-Verbose 'Parsing HTTP request error response'
-                $stream = $_.Exception.Response.GetResponseStream()
-                $reader = [io.streamreader]::new($stream)
-                $response = $reader.ReadToEnd() | ConvertFrom-Json
-                if ([string]::IsNullOrWhiteSpace($response)) {
-                    throw $_
+            # PowerShell 7 supplies the response body in ErrorDetails. Windows
+            # PowerShell may instead expose a WebResponse with a readable stream.
+            $errorBody = $null
+            if ($null -ne $_.ErrorDetails) {
+                $errorBody = $_.ErrorDetails.Message
+            }
+            if ($httpResponse -is [Net.WebResponse]) {
+                try {
+                    $reader = [IO.StreamReader]::new($httpResponse.GetResponseStream())
+                    try {
+                        $content = $reader.ReadToEnd()
+                        if ($content) { $errorBody = $content }
+                    } finally {
+                        $reader.Dispose()
+                    }
+                } catch {
+                    if (-not $errorBody) { throw $httpError }
                 }
-                Write-Verbose "Response body:`r`n$response"
-            } finally {
-                $reader.Dispose()
+            }
+            if ([string]::IsNullOrWhiteSpace($errorBody)) {
+                throw
+            }
+            try {
+                $response = $errorBody | ConvertFrom-Json -ErrorAction Stop
+            } catch {
+                throw $httpError
+            }
+            if (-not ($response.error -or $response.errors)) {
+                throw
             }
         }
 

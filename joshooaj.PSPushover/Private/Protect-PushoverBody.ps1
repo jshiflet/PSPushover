@@ -10,18 +10,30 @@ function Protect-PushoverBody {
         $EncryptionKey
     )
 
-    $hex = $EncryptionKey | ConvertTo-PlainText
-    if ($hex -cnotmatch '\A[0-9a-fA-F]{64}\z') {
-        throw 'EncryptionKey must contain exactly 64 hexadecimal characters.'
+    $invalidKey = 'EncryptionKey must contain exactly 64 hexadecimal characters.'
+    if ($EncryptionKey.Length -ne 64) {
+        throw $invalidKey
     }
 
     $key = [byte[]]::new(32)
     $aes = $hmac = $null
     try {
-        for ($i = 0; $i -lt $key.Length; $i++) {
-            $key[$i] = [Convert]::ToByte($hex.Substring(2 * $i, 2), 16)
+        # Decode directly from a temporary UTF-16 buffer to avoid immutable key strings.
+        $marshal = [Runtime.InteropServices.Marshal]
+        $pointer = $marshal::SecureStringToBSTR($EncryptionKey)
+        try {
+            for ($i = 0; $i -lt $key.Length; $i++) {
+                $high = [char]($marshal::ReadInt16($pointer, 4 * $i) -band 0xffff)
+                $low = [char]($marshal::ReadInt16($pointer, 4 * $i + 2) -band 0xffff)
+                if (-not [uri]::IsHexDigit($high) -or -not [uri]::IsHexDigit($low)) {
+                    throw $invalidKey
+                }
+                $key[$i] = 16 * [uri]::FromHex($high) + [uri]::FromHex($low)
+            }
+        } finally {
+            $marshal::ZeroFreeBSTR($pointer)
         }
-        $hex = $null
+
         $aes = [System.Security.Cryptography.Aes]::Create()
         $aes.Key = $key
         $aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
